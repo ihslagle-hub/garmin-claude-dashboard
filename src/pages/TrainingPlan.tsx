@@ -4,6 +4,9 @@ import type { Bundle } from "../lib/data";
 import { ACTIVITY_BUCKETS, BUCKET_META, fmtKm } from "../lib/metrics";
 import { adherence, blankTarget, daysUntil, weekProgress, weekStart, type TrainingPlan as Plan } from "../lib/plan";
 import { Card, EmptyHint, PageHeader, Pill } from "../ui";
+import { DayStrip, SessionDetail, TodayCard, type Pick } from "../components/PlanSessions";
+import { sessionsOf, type PlanDay } from "../lib/sessions";
+import type { Activity } from "../lib/data";
 
 type Wk = {
   week_start: string; phase: string; week_no: number;
@@ -12,11 +15,7 @@ type Wk = {
   key_session: string | null; strength_focus: string | null; notes: string | null;
   goal: string | null; reminders: string[] | null;
 };
-type Day = {
-  day: string; week_start: string; dow: string;
-  run_miles: number; bike_min: number; strength_min: number;
-  detail: string | null; critical: boolean; callout: string | null; pace_target: string | null;
-};
+type Day = PlanDay;
 type Meta = {
   goal_name: string | null; goal_date: string | null; focus: string | null;
   goal_time: string | null; paces: Record<string, string> | null;
@@ -91,10 +90,15 @@ function Cell({ label, color, text, sub, miles, critical, isToday }: {
   );
 }
 
-function WeekCard({ wk, days, isCurrent, today, open, onToggle }: {
-  wk: Wk; days: Day[]; isCurrent: boolean; today: string; open: boolean; onToggle: () => void;
+function WeekCard({ wk, days, isCurrent, today, open, onToggle, activities }: {
+  wk: Wk; days: Day[]; isCurrent: boolean; today: string; open: boolean; onToggle: () => void; activities: Activity[];
 }) {
   const list = days.filter((d) => d.week_start === wk.week_start).sort((a, b) => a.day.localeCompare(b.day));
+  const structured = list.some((d) => !!sessionsOf(d));
+  const [pick, setPick] = useState<Pick>(null);
+  const pickedDay = pick ? list.find((d) => d.day === pick.day) : undefined;
+  const picked = pickedDay ? sessionsOf(pickedDay)?.[pick!.idx] : undefined;
+  const nStrength = list.filter((d) => (sessionsOf(d) ?? []).some((s) => s.type === "strength")).length;
   const parsed = list.map((d) => ({ d, p: splitDetail(d.detail) }));
   const keyDays = list.filter((d) => d.critical && d.callout);
   return (
@@ -107,14 +111,31 @@ function WeekCard({ wk, days, isCurrent, today, open, onToggle }: {
           <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">This week</span>
         )}
         <span className="ml-auto flex items-center gap-3">
-          <span className="text-[11px] font-medium text-slate-500">{one(num(wk.run_miles))} mi · {num(wk.run_sessions)} runs</span>
+          <span className="text-[11px] font-medium text-slate-500">
+            {num(wk.run_miles) > 0 ? `${one(num(wk.run_miles))} mi · ${num(wk.run_sessions)} runs` : `bike ${num(wk.bike_min)} min${structured ? ` · strength ×${nStrength}` : ""}`}
+          </span>
           <span className={`text-slate-600 transition ${open ? "rotate-180" : ""}`}>▾</span>
         </span>
       </button>
 
       {open && (
         <div className="px-5 py-4">
-          {!parsed.length ? (
+          {structured ? (
+            <div>
+              <DayStrip days={list} today={today} activities={activities} pick={pick} onPick={setPick} />
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-slate-500">
+                <span><span className="text-orange-300">■</span> Bike</span>
+                <span><span className="text-violet-300">■</span> Strength</span>
+                <span><span className="text-teal-300">■</span> Mobility</span>
+                <span>★ Key session</span>
+                <span><span className="text-emerald-400">✓</span> Done (Garmin)</span>
+                <span>Tap a session for details</span>
+              </div>
+              {pickedDay && picked && (
+                <SessionDetail d={pickedDay} s={picked} allDays={days} activities={activities} today={today} onClose={() => setPick(null)} />
+              )}
+            </div>
+          ) : !parsed.length ? (
             <div className="text-xs text-slate-500">No daily detail for this week yet.</div>
           ) : (
             <div className="-mx-1 overflow-x-auto px-1">
@@ -155,9 +176,9 @@ function WeekCard({ wk, days, isCurrent, today, open, onToggle }: {
             </div>
           )}
 
-          <div className="mt-3 text-xs text-slate-500">
+          {!structured && <div className="mt-3 text-xs text-slate-500">
             Totals: run {one(num(wk.run_miles))} mi{wk.long_run_miles != null ? ` (longest ${one(num(wk.long_run_miles))} mi)` : ""} · bike {num(wk.bike_min)} min · strength {num(wk.strength_min)} min
-          </div>
+          </div>}
 
           {keyDays.map((d) => (
             <div key={d.day} className="mt-3 rounded-lg border-l-2 border-amber-400 bg-amber-400/[0.07] px-3.5 py-2.5 text-[13px] text-slate-300">
@@ -167,7 +188,7 @@ function WeekCard({ wk, days, isCurrent, today, open, onToggle }: {
             </div>
           ))}
 
-          {wk.strength_focus && (
+          {wk.strength_focus && !structured && (
             <div className="mt-3 rounded-lg border-l-2 border-sky-400 bg-sky-400/[0.07] px-3.5 py-2.5 text-[13px] text-slate-300">
               <span className="font-semibold text-sky-300">Strength this week — </span>
               {wk.strength_focus}
@@ -269,6 +290,7 @@ export default function TrainingPlan({ data, refreshed }: { data: Bundle; now?: 
     <div>
       <PageHeader title="Training Plan" icon="🎯" accent="#34d399" refreshed={refreshed} subtitle={subtitle} right={null} />
       {!rows.length && <EmptyHint>No plan found in your database yet.</EmptyHint>}
+      <TodayCard days={days} today={ymd(now)} activities={data.activities} />
 
       {!!rows.length && (meta?.goal_name || dleft != null) && (
         <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-5">
@@ -332,6 +354,7 @@ export default function TrainingPlan({ data, refreshed }: { data: Bundle; now?: 
               today={ymd(now)}
               open={isOpen(wk.week_start)}
               onToggle={() => setToggled((t) => ({ ...t, [wk.week_start]: !isOpen(wk.week_start) }))}
+              activities={data.activities}
             />
           ))}
         </div>

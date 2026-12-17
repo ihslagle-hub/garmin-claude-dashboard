@@ -1,4 +1,5 @@
 import { Card, Pill } from "../ui";
+import { chipText, sessionsOf } from "../lib/sessions";
 
 const PHASE_COLOR: Record<string, string> = {
   Return: "#64748b", Build: "#a78bfa", Marathon: "#fb923c", Taper: "#34d399", Race: "#f43f5e",
@@ -30,7 +31,7 @@ export default function ThisWeekCard({ rows, days, now }: { rows: any[]; days: a
           <Pill color={PHASE_COLOR[w.phase] ?? "#64748b"}>{w.phase}</Pill>
         </div>
         <span className="text-xs text-slate-500">
-          {one(num(w.run_miles))} mi run · {num(w.bike_min)} min bike · {num(w.strength_min)} min strength
+          {num(w.run_miles) > 0 ? `${one(num(w.run_miles))} mi run · ` : ""}{num(w.bike_min)} min bike · {num(w.strength_min)} min strength
         </span>
       </div>
       {w.goal && <p className="mb-3 text-sm text-slate-300">{w.goal}</p>}
@@ -39,7 +40,9 @@ export default function ThisWeekCard({ rows, days, now }: { rows: any[]; days: a
           <div key={d.day} className={`flex gap-3 rounded-md px-2 py-1.5 text-sm ${d.day === today ? "bg-emerald-500/10" : ""}`}>
             <span className={`w-9 shrink-0 font-semibold ${d.day === today ? "text-emerald-300" : "text-slate-400"}`}>{d.dow}</span>
             <span className="min-w-0 text-slate-200">
-              {d.critical ? "★ " : ""}{d.detail}
+              {sessionsOf(d)
+                ? sessionsOf(d)!.map((x) => (x.type === "bike" && x.key ? "★ " : "") + chipText(x)).join("  ·  ")
+                : `${d.critical ? "★ " : ""}${d.detail ?? ""}`}
               {d.pace_target && d.day === today && <span className="mt-0.5 block text-xs text-slate-500">{d.pace_target}</span>}
             </span>
           </div>
